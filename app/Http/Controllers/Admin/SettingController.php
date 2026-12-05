@@ -116,13 +116,15 @@ class SettingController extends Controller
             'kot_email' => 'nullable|email|max:255',
             'kot_password' => 'nullable|string|min:4|max:100',
             'tables' => 'nullable|array|min:1',
-            'tables.*' => 'required|string|max:50',
+            'tables.*' => ['required', 'string', 'max:50', 'regex:/^[\p{L}\p{N} _-]+$/u'],
             'brand_logo_file' => 'nullable|image|mimes:jpeg,png,jpg,gif,svg,webp|max:5120',
             'brand_logo_dark_file' => 'nullable|image|mimes:jpeg,png,jpg,gif,svg,webp|max:5120',
             'brand_icon_file' => 'nullable|image|mimes:jpeg,png,jpg,gif,svg,webp,ico|max:2048',
             'hero_bg_file' => 'nullable|image|mimes:jpeg,png,jpg,gif,svg,webp|max:10240',
             'atmosphere_image_file' => 'nullable|image|mimes:jpeg,png,jpg,gif,svg,webp|max:10240',
             'vip_lounge_image_file' => 'nullable|image|mimes:jpeg,png,jpg,gif,svg,webp|max:10240',
+        ], [
+            'tables.*.regex' => 'Table names may only contain letters, numbers, spaces, hyphens (-), and underscores (_). Characters like / ? & = # are not allowed.',
         ]);
 
         $uploadPath = public_path('uploads/branding');

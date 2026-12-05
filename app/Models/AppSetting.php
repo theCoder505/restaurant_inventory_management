@@ -6,6 +6,7 @@ use Carbon\Carbon;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Str;
 
 class AppSetting extends Model
 {
@@ -113,5 +114,42 @@ class AppSetting extends Model
         static::setByKey('restaurant_tables', json_encode($cleaned));
 
         return $cleaned;
+    }
+
+    /**
+     * Resolve a table identifier from a QR route (1-based ID, table name, or slug)
+     * to a configured canonical table name.
+     */
+    public static function resolveTableIdentifier(?string $tableId): ?string
+    {
+        if ($tableId === null) {
+            return null;
+        }
+
+        $trimmed = trim(urldecode($tableId));
+        if ($trimmed === '') {
+            return null;
+        }
+
+        $tables = static::getTables();
+
+        // 1. Direct case-insensitive match against configured table names
+        foreach ($tables as $tableName) {
+            if (mb_strtolower($tableName) === mb_strtolower($trimmed)) {
+                return $tableName;
+            }
+        }
+
+        // 2. Slug match (e.g. "table-1" or "vip-lounge" -> "Table 1" / "VIP Lounge")
+        $slugInput = Str::slug($trimmed);
+        if ($slugInput !== '') {
+            foreach ($tables as $tableName) {
+                if (Str::slug($tableName) === $slugInput) {
+                    return $tableName;
+                }
+            }
+        }
+
+        return null;
     }
 }

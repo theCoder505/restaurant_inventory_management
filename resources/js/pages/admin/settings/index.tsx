@@ -1,8 +1,10 @@
+import TableQrCard, { sanitizeTableName } from '@/components/table-qr-card';
 import AppLayout from '@/layouts/app-layout';
 import { showToast } from '@/lib/swal';
 import { type BreadcrumbItem } from '@/types';
 import { Head, useForm } from '@inertiajs/react';
-import { Calendar, Check, ChefHat, Clock, Copy, CreditCard, Download, ExternalLink, Eye, EyeOff, Globe, Image as ImageIcon, Key, Loader2, MessageCircle, Moon, Plus, Save, Settings, Sparkles, Sun, Trash2, Upload, Utensils } from 'lucide-react';
+import { Calendar, Check, ChefHat, Clock, Copy, CreditCard, Download, ExternalLink, Eye, EyeOff, Globe, Image as ImageIcon, Key, Loader2, MessageCircle, Moon, Plus, Printer, QrCode, Save, Settings, Sparkles, Sun, Trash2, Upload, Utensils } from 'lucide-react';
+import QRCode from 'qrcode';
 import { useState } from 'react';
 
 interface SettingsData {
@@ -153,7 +155,7 @@ export default function SettingsIndex({ settings }: Props) {
 
     const handleTableChange = (index: number, value: string) => {
         const updated = [...form.data.tables];
-        updated[index] = value;
+        updated[index] = sanitizeTableName(value);
         form.setData('tables', updated);
     };
 
@@ -176,11 +178,81 @@ export default function SettingsIndex({ settings }: Props) {
         );
     };
 
+    const handlePrintAllTableQrs = async () => {
+        if (typeof window === 'undefined') return;
+        const cleanNames = form.data.tables.map((t) => t.trim()).filter(Boolean);
+        if (cleanNames.length === 0) {
+            showToast('Please enter at least one valid table name first.', 'warning');
+            return;
+        }
+        const origin = window.location.origin;
+        const cards = await Promise.all(
+            cleanNames.map(async (name) => {
+                const relativePath = `/menu/table=${encodeURIComponent(name)}`;
+                const url = `${origin}${relativePath}`;
+                const dataUrl = await QRCode.toDataURL(url, { width: 260, margin: 1 });
+                return {
+                    name,
+                    url,
+                    displayPath: `/menu/table=${name}`,
+                    dataUrl,
+                };
+            }),
+        );
+
+        const win = window.open('', '_blank', 'width=900,height=700');
+        if (!win) {
+            showToast('Please allow pop-ups to print table QR cards.', 'warning');
+            return;
+        }
+
+        const cardsHtml = cards
+            .map(
+                (c) => `
+                <div class="card">
+                    <div class="brand">${form.data.brand_name || 'Restaurant'}</div>
+                    <div class="table-name">${c.name}</div>
+                    <img src="${c.dataUrl}" alt="${c.name}" />
+                    <div class="hint">Scan to View Menu & Order</div>
+                    <div class="url">${c.displayPath}</div>
+                </div>
+            `,
+            )
+            .join('');
+
+        win.document.write(`<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8" />
+<title>Table QR Codes - ${form.data.brand_name || 'Restaurant'}</title>
+<style>
+    body { font-family: Arial, sans-serif; margin: 20px; color: #0f172a; }
+    .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; }
+    .card { border: 2px solid #0f172a; border-radius: 14px; padding: 16px; text-align: center; page-break-inside: avoid; }
+    .brand { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 1px; color: #64748b; }
+    .table-name { font-size: 20px; font-weight: 900; margin: 4px 0 10px; }
+    img { width: 160px; height: 160px; display: block; margin: 0 auto; }
+    .hint { margin-top: 10px; font-size: 12px; font-weight: 700; }
+    .url { margin-top: 4px; font-family: monospace; font-size: 10px; color: #475569; }
+</style>
+</head>
+<body>
+    <div class="grid">${cardsHtml}</div>
+    <script>window.onload = function() { window.print(); };</script>
+</body>
+</html>`);
+        win.document.close();
+    };
+
     const handleSubmit = (e: React.FormEvent) => {
         e.preventDefault();
         const trimmedTables = form.data.tables.map((t) => t.trim());
         if (trimmedTables.length === 0 || trimmedTables.some((t) => t === '')) {
             showToast('Please enter a name for every table or remove empty rows.', 'error');
+            return;
+        }
+        if (trimmedTables.some((t) => !/^[\p{L}\p{N} _-]+$/u.test(t))) {
+            showToast('Table names may only contain letters, numbers, spaces, hyphens (-), and underscores (_).', 'error');
             return;
         }
         const uniqueLower = new Set(trimmedTables.map((t) => t.toLowerCase()));
@@ -986,60 +1058,55 @@ export default function SettingsIndex({ settings }: Props) {
                         </div>
                     </div>
 
-                    {/* Dining Tables & Seating Names */}
+                    {/* Dining Tables, Seating Names & QR Codes */}
                     <div className="space-y-4 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900">
                         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                             <div>
                                 <h3 className="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-slate-100">
-                                    <Utensils className="h-4 w-4 text-amber-500" /> Dining Tables & Seating Names
+                                    <QrCode className="h-4 w-4 text-amber-500" /> Dining Tables, Seating Names & QR Menu Codes
                                 </h3>
                                 <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
-                                    Configure the tables available for Dine-In orders (e.g., Table 1, Table 2, VIP Lounge, Patio 1). Staff pick from this list in the POS dropdown.
+                                    Configure table names for POS &amp; QR self-ordering. Each table's fixed name is embedded in its QR link (<code className="font-mono text-amber-600 dark:text-amber-400">/menu/table=&#123;table_name&#125;</code>). Only letters, numbers, spaces, <code className="font-mono">-</code>, and <code className="font-mono">_</code> are allowed (characters like <code className="font-mono">/ ? &amp; = #</code> are blocked).
                                 </p>
                             </div>
-                            <button
-                                type="button"
-                                onClick={handleAddTable}
-                                className="inline-flex items-center gap-1.5 self-start rounded-xl bg-amber-500 px-3.5 py-2 text-xs font-bold text-slate-950 shadow-sm transition-all hover:bg-amber-400 active:scale-95 cursor-pointer sm:self-auto"
-                            >
-                                <Plus className="h-3.5 w-3.5" /> Add Table
-                            </button>
+                            <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+                                <button
+                                    type="button"
+                                    onClick={handlePrintAllTableQrs}
+                                    className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-bold text-slate-700 shadow-sm transition-all hover:bg-slate-50 active:scale-95 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 cursor-pointer"
+                                >
+                                    <Printer className="h-3.5 w-3.5 text-amber-500" /> Print All QRs
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={handleAddTable}
+                                    className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 px-3.5 py-2 text-xs font-bold text-slate-950 shadow-sm transition-all hover:bg-amber-400 active:scale-95 cursor-pointer"
+                                >
+                                    <Plus className="h-3.5 w-3.5" /> Add Table
+                                </button>
+                            </div>
                         </div>
 
-                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
                             {form.data.tables.map((tableName, idx) => (
-                                <div
+                                <TableQrCard
                                     key={idx}
-                                    className="flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 p-2 dark:border-slate-800 dark:bg-slate-950"
-                                >
-                                    <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-amber-500/15 text-[11px] font-black text-amber-600 dark:text-amber-400">
-                                        {idx + 1}
-                                    </span>
-                                    <input
-                                        type="text"
-                                        required
-                                        maxLength={50}
-                                        placeholder={`Table ${idx + 1}`}
-                                        value={tableName}
-                                        onChange={(e) => handleTableChange(idx, e.target.value)}
-                                        className="min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-900 focus:border-amber-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
-                                    />
-                                    <button
-                                        type="button"
-                                        onClick={() => handleRemoveTable(idx)}
-                                        disabled={form.data.tables.length <= 1}
-                                        title={form.data.tables.length <= 1 ? 'At least one table is required' : 'Remove table'}
-                                        className="rounded-lg p-1.5 text-rose-500 transition-colors hover:bg-rose-500/10 disabled:cursor-not-allowed disabled:opacity-40 cursor-pointer"
-                                    >
-                                        <Trash2 className="h-4 w-4" />
-                                    </button>
-                                </div>
+                                    index={idx}
+                                    tableName={tableName}
+                                    canRemove={form.data.tables.length > 1}
+                                    onNameChange={(val) => handleTableChange(idx, val)}
+                                    onRemove={() => handleRemoveTable(idx)}
+                                />
                             ))}
                         </div>
 
-                        {form.errors.tables && (
-                            <p className="text-xs font-semibold text-rose-500">{form.errors.tables}</p>
-                        )}
+                        {Object.entries(form.errors)
+                            .filter(([key]) => key === 'tables' || key.startsWith('tables.'))
+                            .map(([key, msg]) => (
+                                <p key={key} className="text-xs font-semibold text-rose-500">
+                                    {msg}
+                                </p>
+                            ))}
                     </div>
 
                     {/* Social Media & Maps */}

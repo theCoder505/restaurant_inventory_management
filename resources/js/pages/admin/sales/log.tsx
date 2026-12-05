@@ -470,12 +470,17 @@ export default function SalesLog({ orders, totalSalesAmount = 0, totalSubtotal =
                                         <Calendar className="h-3 w-3 text-slate-400" />
                                         {formatDateTime(viewingOrder.created_at)}
                                     </span>
-                                    {viewingOrder.creator?.name && (
+                                    {viewingOrder.creator?.name ? (
                                         <span className="flex items-center gap-1">
                                             <User className="h-3 w-3 text-slate-400" />
                                             Staff: {viewingOrder.creator.name}
                                         </span>
-                                    )}
+                                    ) : viewingOrder.order_number?.startsWith('QR-') ? (
+                                        <span className="flex items-center gap-1 font-semibold text-orange-600 dark:text-orange-400">
+                                            <User className="h-3 w-3" />
+                                            Source: QR Table Self-Order
+                                        </span>
+                                    ) : null}
                                 </div>
                             </div>
                             <button

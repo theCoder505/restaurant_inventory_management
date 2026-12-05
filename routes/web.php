@@ -18,8 +18,12 @@ use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Route;
 use Inertia\Inertia;
 
-// Public Restaurant Landing Page & Recipe Details
+// Public Restaurant Landing Page, QR Table Menu & Recipe Details
 Route::get('/', [PublicController::class, 'index'])->name('home');
+Route::get('/menu/table={tableId}', [PublicController::class, 'tableMenu'])->where('tableId', '.*')->name('public.menu.table');
+Route::get('/menu', [PublicController::class, 'tableMenu'])->name('public.menu');
+Route::post('/menu/order', [PublicController::class, 'placeQrOrder'])->name('public.menu.order');
+Route::get('/menu/order-status/{orderNumber}', [PublicController::class, 'checkOrderStatus'])->name('public.menu.order-status');
 Route::get('/recipes', [PublicController::class, 'recipes'])->name('recipes.index');
 Route::get('/recipi/{menuItem}/{slug?}', [PublicController::class, 'recipeDetail'])->name('recipe.detail');
 Route::get('/recipe/{menuItem}/{slug?}', [PublicController::class, 'recipeDetail']);
@@ -153,14 +157,13 @@ Route::get('/admin', function () {
     return redirect('/administration-control/dashboard');
 });
 Route::get('/admin/{any}', function ($any) {
-    return redirect('/administration-control/' . $any);
+    return redirect('/administration-control/'.$any);
 })->where('any', '.*');
 
 // Also alias /dashboard to /administration-control/dashboard for Inertia auth redirect fallback
 Route::get('/dashboard', function () {
     return redirect()->route('admin.dashboard');
 })->middleware(['auth'])->name('dashboard');
-
 
 Route::get('/clear', function () {
     Artisan::call('cache:clear');
@@ -170,7 +173,6 @@ Route::get('/clear', function () {
 
     return 'Cleared!';
 });
-
 
 require __DIR__.'/settings.php';
 require __DIR__.'/auth.php';

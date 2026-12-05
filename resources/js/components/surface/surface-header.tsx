@@ -1,5 +1,5 @@
 import { useAppearance } from '@/hooks/use-appearance';
-import { Link } from '@inertiajs/react';
+import { Link, usePage } from '@inertiajs/react';
 import {
     ArrowLeft,
     BookOpen,
@@ -63,6 +63,13 @@ export default function SurfaceHeader({
 }: SurfaceHeaderProps) {
     const { appearance, updateAppearance } = useAppearance();
     const isDarkMode = appearance === 'dark';
+    const { url } = usePage();
+    const currentPath = (url || (typeof window !== 'undefined' ? window.location.pathname : '')).split('?')[0];
+    const isRecipesPage =
+        currentPath === '/recipes' ||
+        currentPath.startsWith('/recipes/') ||
+        currentPath.startsWith('/recipe/') ||
+        currentPath.startsWith('/recipi/');
 
     const [isScrolled, setIsScrolled] = useState(false);
     const [activeSection, setActiveSection] = useState<string>('');
@@ -202,7 +209,7 @@ export default function SurfaceHeader({
                 {/* Desktop Navigation Links with Scrollspy Active Activation */}
                 <nav className="hidden lg:flex items-center gap-7 font-inter text-sm">
                     {navItems.map((item) => {
-                        const isActive = activeSection === item.id;
+                        const isActive = item.id === 'recipes' ? isRecipesPage : activeSection === item.id;
                         const isLinkElement = !item.isAnchor;
 
                         if (isLinkElement) {
@@ -210,13 +217,20 @@ export default function SurfaceHeader({
                                 <Link
                                     key={item.id}
                                     href={item.href}
-                                    className={`relative py-1 transition-all font-semibold ${
+                                    className={`relative py-1 transition-all ${
                                         isHeaderTransparent
-                                            ? 'text-white/90 hover:text-orange-400 drop-shadow-sm'
-                                            : 'text-slate-800 hover:text-orange-600 dark:text-stone-200 dark:hover:text-orange-400'
+                                            ? isActive
+                                                ? 'text-orange-400 font-extrabold drop-shadow-[0_0_12px_rgba(251,146,60,0.6)]'
+                                                : 'text-white/90 hover:text-orange-400 font-semibold drop-shadow-sm'
+                                            : isActive
+                                            ? 'text-orange-600 dark:text-orange-400 font-extrabold'
+                                            : 'text-slate-800 hover:text-orange-600 dark:text-stone-200 dark:hover:text-orange-400 font-semibold'
                                     }`}
                                 >
                                     {item.label}
+                                    {isActive && (
+                                        <span className="absolute -bottom-1 left-0 right-0 h-0.5 rounded-full bg-orange-500 shadow-sm transition-all" />
+                                    )}
                                 </Link>
                             );
                         }
@@ -310,7 +324,11 @@ export default function SurfaceHeader({
                         <Link
                             href="/recipes"
                             onClick={() => setMobileMenuOpen(false)}
-                            className="flex items-center gap-3 rounded-xl p-3 text-slate-800 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-white/5 font-bold transition-colors"
+                            className={`flex items-center gap-3 rounded-xl p-3 transition-colors ${
+                                isRecipesPage
+                                    ? 'bg-orange-50 text-orange-600 font-extrabold dark:bg-orange-500/15 dark:text-orange-400'
+                                    : 'text-slate-800 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-white/5 font-bold'
+                            }`}
                         >
                             <BookOpen className="h-4 w-4 text-orange-500" />
                             <span>All Recipes</span>

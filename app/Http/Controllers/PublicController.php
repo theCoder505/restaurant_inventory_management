@@ -5,7 +5,14 @@ namespace App\Http\Controllers;
 use App\Models\AppSetting;
 use App\Models\Category;
 use App\Models\MenuItem;
+use App\Models\Order;
+use App\Models\OrderItem;
 use App\Models\Review;
+use App\Services\AuditLogService;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -171,6 +178,197 @@ class PublicController extends Controller
             'item' => $menuItem,
             'relatedItems' => $relatedItems,
             'settings' => $this->getSettingsPayload(),
+        ]);
+    }
+
+    /**
+     * Display the public QR table menu and self-ordering page.
+     * Supports /menu/table={table_id} or /menu?table={table_id}.
+     */
+    public function tableMenu(?string $tableId = null, Request $request): Response
+    {
+        $rawTableId = $tableId ?? $request->query('table');
+        $resolvedTable = AppSetting::resolveTableIdentifier($rawTableId);
+        $tables = AppSetting::getTables();
+
+        $menuCategories = Category::where('type', 'menu')
+            ->with(['menuItems' => function ($query) {
+                $query->where('is_available', true)->with(['category']);
+            }])
+            ->get();
+
+        $allDishes = MenuItem::where('is_available', true)
+            ->with(['category'])
+            ->orderBy('category_id')
+            ->orderBy('name')
+            ->get();
+
+        // Conceal kitchen codes from surface web visitors
+        $menuCategories->each(function ($cat) {
+            $cat->menuItems->makeHidden(['kitchen_code']);
+        });
+        $allDishes->makeHidden(['kitchen_code']);
+
+        $currency = AppSetting::getByKey('default_currency', '৳');
+        $taxPercentage = (float) AppSetting::getByKey('tax_percentage', '5.0');
+
+        return Inertia::render('menu', [
+            'settings' => $this->getSettingsPayload(),
+            'menuCategories' => $menuCategories,
+            'allDishes' => $allDishes,
+            'tables' => $tables,
+            'selectedTable' => $resolvedTable,
+            'tableIdParam' => $rawTableId,
+            'hasInvalidTable' => $rawTableId !== null && trim((string) $rawTableId) !== '' && $resolvedTable === null,
+            'currency' => $currency,
+            'taxPercentage' => $taxPercentage,
+        ]);
+    }
+
+    /**
+     * Submit a visitor QR self-order directly to the Kitchen KOT and Admin POS queue.
+     */
+    public function placeQrOrder(Request $request)
+    {
+        $validated = $request->validate([
+            'table_id' => 'nullable|string|max:100',
+            'table_number' => 'nullable|string|max:50',
+            'customer_name' => 'nullable|string|max:255',
+            'customer_phone' => 'nullable|string|max:50',
+            'notes' => 'nullable|string|max:500',
+            'items' => 'required|array|min:1',
+            'items.*.menu_item_id' => 'required|exists:menu_items,id',
+            'items.*.quantity' => 'required|integer|min:1|max:50',
+        ]);
+
+        $rawTable = $validated['table_id'] ?? $validated['table_number'] ?? null;
+        $resolvedTable = AppSetting::resolveTableIdentifier($rawTable);
+
+        if (!$resolvedTable) {
+            throw ValidationException::withMessages([
+                'table_id' => 'Invalid or missing dining table. Please scan a valid table QR code or select a table.',
+            ]);
+        }
+
+        $order = DB::transaction(function () use ($validated, $resolvedTable) {
+            $orderNumber = 'QR-' . date('Ymd') . '-' . str_pad((string) mt_rand(1, 9999), 4, '0', STR_PAD_LEFT);
+            $subtotal = 0;
+            $orderItemsData = [];
+
+            foreach ($validated['items'] as $item) {
+                $menuItem = MenuItem::where('id', $item['menu_item_id'])
+                    ->where('is_available', true)
+                    ->first();
+
+                if (!$menuItem) {
+                    throw ValidationException::withMessages([
+                        'items' => 'One or more selected dishes are currently unavailable.',
+                    ]);
+                }
+
+                $linePrice = $menuItem->price * $item['quantity'];
+                $subtotal += $linePrice;
+
+                $orderItemsData[] = [
+                    'menu_item_id' => $menuItem->id,
+                    'kitchen_code' => $menuItem->kitchen_code,
+                    'item_name' => $menuItem->name,
+                    'quantity' => $item['quantity'],
+                    'unit_price' => $menuItem->price,
+                    'total_price' => $linePrice,
+                ];
+            }
+
+            $taxRate = (float) AppSetting::getByKey('tax_percentage', '5.0') / 100;
+            $taxAmount = round($subtotal * $taxRate, 2);
+            $totalAmount = max(0, $subtotal + $taxAmount);
+
+            $newOrder = Order::create([
+                'order_number' => $orderNumber,
+                'order_type' => 'dine_in',
+                'order_status' => 'processing',
+                'table_number' => $resolvedTable,
+                'customer_name' => !empty($validated['customer_name']) ? trim($validated['customer_name']) : null,
+                'customer_phone' => !empty($validated['customer_phone']) ? trim($validated['customer_phone']) : null,
+                'subtotal' => $subtotal,
+                'tax_amount' => $taxAmount,
+                'discount_amount' => 0,
+                'total_amount' => $totalAmount,
+                'payment_method' => 'cash',
+                'payment_status' => 'pending',
+                'notes' => !empty($validated['notes']) ? trim($validated['notes']) : null,
+                'created_by' => null,
+            ]);
+
+            foreach ($orderItemsData as $itemData) {
+                OrderItem::create([
+                    'order_id' => $newOrder->id,
+                    'menu_item_id' => $itemData['menu_item_id'],
+                    'kitchen_code' => $itemData['kitchen_code'],
+                    'item_name' => $itemData['item_name'],
+                    'quantity' => $itemData['quantity'],
+                    'item_status' => 'processing',
+                    'unit_price' => $itemData['unit_price'],
+                    'total_price' => $itemData['total_price'],
+                ]);
+            }
+
+            AuditLogService::log(
+                "QR Table Order {$orderNumber} placed for {$resolvedTable} (Total: {$totalAmount}) sent to Kitchen KOT",
+                'sales'
+            );
+
+            return $newOrder->load('items');
+        });
+
+        $order->items->makeHidden(['kitchen_code']);
+
+        if ($request->wantsJson()) {
+            return response()->json([
+                'success' => true,
+                'message' => "Order #{$order->order_number} sent to the kitchen for {$resolvedTable}!",
+                'order' => $order,
+            ]);
+        }
+
+        return redirect()->back()->with([
+            'success' => "Order #{$order->order_number} sent to the kitchen for {$resolvedTable}!",
+            'lastPlacedOrder' => $order->toArray(),
+        ]);
+    }
+
+    /**
+     * Public status check endpoint so a QR guest can track live kitchen progress for their order.
+     */
+    public function checkOrderStatus(string $orderNumber): JsonResponse
+    {
+        $order = Order::with('items')
+            ->where('order_number', $orderNumber)
+            ->first();
+
+        if (!$order) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Order not found.',
+            ], 404);
+        }
+
+        $order->items->makeHidden(['kitchen_code']);
+
+        return response()->json([
+            'success' => true,
+            'order' => [
+                'order_number' => $order->order_number,
+                'order_status' => $order->order_status,
+                'payment_status' => $order->payment_status,
+                'table_number' => $order->table_number,
+                'subtotal' => $order->subtotal,
+                'tax_amount' => $order->tax_amount,
+                'total_amount' => $order->total_amount,
+                'notes' => $order->notes,
+                'created_at' => $order->created_at,
+                'items' => $order->items,
+            ],
         ]);
     }
 }

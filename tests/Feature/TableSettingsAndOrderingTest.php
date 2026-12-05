@@ -35,6 +35,18 @@ test('admin can view and update configured dining tables in settings', function 
         'Window Booth',
         'Rooftop 1',
     ]);
+
+    // Problematic URL characters like / ? & are rejected
+    $this->post('/administration-control/settings', [
+        'brand_name' => 'Nocturne',
+        'phone' => '+8801700000000',
+        'email' => 'contact@restaurant.com',
+        'notification_email' => 'admin@restaurant.com',
+        'default_currency' => '৳',
+        'tax_percentage' => '5.0',
+        'expiry_warning_threshold' => '80',
+        'tables' => ['VIP/1?foo=bar&baz'],
+    ])->assertSessionHasErrors('tables.0');
 });
 
 test('sales pos receives configured tables and validates dine-in table against configured list', function () {

@@ -113,7 +113,7 @@ export default function KitchenKOTIndex({
     const [isFullscreen, setIsFullscreen] = useState(false);
     const [isRefreshing, setIsRefreshing] = useState(false);
     const [currentTime, setCurrentTime] = useState(new Date());
-    const [secondsToNextPoll, setSecondsToNextPoll] = useState(30);
+    const [secondsToNextPoll, setSecondsToNextPoll] = useState(15);
 
     // Read-only Details Modal State
     const [isDetailsModalOpen, setIsDetailsModalOpen] = useState(false);
@@ -194,9 +194,9 @@ export default function KitchenKOTIndex({
                     const newOrders: Order[] = data.orders || [];
                     const newOrderIds = newOrders.map((o) => o.id);
 
-                    // Check for newly added orders
+                    // Check for newly added orders (including from 0 -> 1)
                     const hasNewOrder = newOrders.some((o) => !prevOrderIdsRef.current.includes(o.id));
-                    if (hasNewOrder && prevOrderIdsRef.current.length > 0) {
+                    if (hasNewOrder) {
                         playChime();
                         showToast('New Kitchen Order Received!', 'info');
                     }
@@ -208,20 +208,20 @@ export default function KitchenKOTIndex({
                 }
             }
         } catch (err) {
-            console.error('KOT 30s polling error', err);
+            console.error('KOT 15s polling error', err);
         } finally {
-            setSecondsToNextPoll(30);
+            setSecondsToNextPoll(15);
             if (manual) setTimeout(() => setIsRefreshing(false), 400);
         }
     };
 
-    // 30s Interval + 1s countdown timer
+    // 15s Interval + 1s countdown timer
     useEffect(() => {
         const countdownTimer = setInterval(() => {
             setSecondsToNextPoll((prev) => {
                 if (prev <= 1) {
                     fetchLatestOrders(false);
-                    return 30;
+                    return 15;
                 }
                 return prev - 1;
             });
@@ -564,7 +564,7 @@ export default function KitchenKOTIndex({
                         </div>
                         <h2 className="text-lg font-bold text-slate-800 dark:text-slate-300">All Kitchen Orders Clear!</h2>
                         <p className="mt-1 text-xs text-slate-500 dark:text-slate-500 max-w-sm">
-                            No tickets waiting under <strong className="text-amber-600 dark:text-amber-400 capitalize">{activeTab}</strong>. New orders from POS will appear here automatically every 30s.
+                            No tickets waiting under <strong className="text-amber-600 dark:text-amber-400 capitalize">{activeTab}</strong>. New orders from POS &amp; QR table menus appear here automatically every 15s.
                         </p>
                     </div>
                 ) : (
@@ -617,9 +617,15 @@ export default function KitchenKOTIndex({
                                                 <span className="rounded-md bg-white dark:bg-slate-800/90 px-1.5 py-0.5 text-[10px] font-bold text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 capitalize shadow-xs">
                                                     {order.order_type.replace('_', ' ')}
                                                 </span>
+                                                {order.order_number?.startsWith('QR-') && (
+                                                    <span className="rounded-md bg-orange-500/15 px-1.5 py-0.5 text-[10px] font-black uppercase text-orange-600 dark:text-orange-400 border border-orange-500/30">
+                                                        QR Order
+                                                    </span>
+                                                )}
                                             </div>
                                             <div className="mt-0.5 font-mono text-[11px] text-slate-500 dark:text-slate-400 font-bold">
                                                 #{order.order_number}
+                                                {order.customer_name ? ` • ${order.customer_name}` : ''}
                                             </div>
                                         </div>
 

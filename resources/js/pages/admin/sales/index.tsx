@@ -213,9 +213,9 @@ export default function SalesPOS({
                         });
                     }
 
-                    // Check if a new active order arrived from another terminal
+                    // Check if a new active order arrived from another terminal or QR table menu
                     const hasNewOrders = newActiveOrders.some((o) => !prevActiveOrderIdsRef.current.includes(o.id));
-                    if (hasNewOrders && prevActiveOrderIdsRef.current.length > 0 && newlyReady.length === 0) {
+                    if (hasNewOrders && newlyReady.length === 0) {
                         playChime();
                         showToast('New Active Order received in POS queue!', 'info');
                     }
@@ -639,6 +639,11 @@ export default function SalesPOS({
                                         >
                                             <div className="flex items-center gap-1.5 font-bold">
                                                 <span>{ao.table_number || ao.order_type.toUpperCase()}</span>
+                                                {ao.order_number?.startsWith('QR-') && (
+                                                    <span className="rounded-md bg-orange-500/20 px-1.5 py-0.2 text-[9px] font-black uppercase text-orange-600 dark:text-orange-400">
+                                                        QR
+                                                    </span>
+                                                )}
                                                 <span
                                                     className={`rounded-md px-1.5 py-0.2 text-[9px] font-black uppercase ${
                                                         isReady
@@ -1002,6 +1007,7 @@ export default function SalesPOS({
                                         <p className="text-[11px] text-slate-500">
                                             {settlingOrder.table_number || settlingOrder.order_type.toUpperCase()} • Current Status:{' '}
                                             <strong className="text-amber-500 uppercase">{settlingOrder.order_status}</strong>
+                                            {settlingOrder.customer_name ? ` • Guest: ${settlingOrder.customer_name}` : ''}
                                         </p>
                                     </div>
                                 </div>
@@ -1061,11 +1067,16 @@ export default function SalesPOS({
                                         <span className="font-bold">{formatCurrency(item.total_price, currency)}</span>
                                     </div>
                                 ))}
+                                {settlingOrder.notes && (
+                                    <div className="mt-1 rounded-lg bg-amber-500/10 px-2 py-1 text-[11px] text-amber-700 dark:text-amber-300">
+                                        <strong>Note:</strong> {settlingOrder.notes}
+                                    </div>
+                                )}
                             </div>
 
-                            {/* Completion Form (Payment collection if Pay After Service) */}
+                            {/* Completion Form (Payment collection if Pay After Service or unpaid QR order) */}
                             <form onSubmit={handleSettleComplete} className="space-y-3 text-xs">
-                                {((settings as any)?.billing_payment_system === 'pay_after_service') ? (
+                                {((settings as any)?.billing_payment_system === 'pay_after_service' || settlingOrder.payment_status === 'pending') ? (
                                     <div className="space-y-2 border-t border-slate-200 pt-2 dark:border-slate-800">
                                         <label className="block text-[10px] text-slate-500 font-bold">Select Payment Method (To Complete)</label>
                                         <div className="grid grid-cols-4 gap-2">
@@ -1204,6 +1215,11 @@ export default function SalesPOS({
                                             <div className="space-y-1">
                                                 <div className="flex items-center gap-2">
                                                     <span className="font-mono font-bold">{ao.order_number}</span>
+                                                    {ao.order_number?.startsWith('QR-') && (
+                                                        <span className="rounded-md bg-orange-500/15 px-2 py-0.5 text-[10px] font-black text-orange-600 dark:text-orange-400">
+                                                            QR SELF-ORDER
+                                                        </span>
+                                                    )}
                                                     <span className="rounded-md bg-amber-500/20 px-2 py-0.5 text-[10px] font-bold text-amber-500">
                                                         {ao.table_number || ao.order_type.toUpperCase()}
                                                     </span>
