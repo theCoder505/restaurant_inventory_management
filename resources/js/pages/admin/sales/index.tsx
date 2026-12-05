@@ -92,6 +92,7 @@ interface Props {
     currency: string;
     taxPercentage: number;
     activeOrders?: Order[];
+    tables?: string[];
     settings?: {
         brand_name?: string;
         brand_logo?: string;
@@ -114,6 +115,7 @@ export default function SalesPOS({
     currency,
     taxPercentage,
     activeOrders: initialActiveOrders = [],
+    tables = ['Table 1', 'Table 2', 'Table 3', 'Table 4', 'Table 5'],
     settings = {},
 }: Props) {
     const { branding } = usePage<{ branding?: any }>().props;
@@ -272,7 +274,7 @@ export default function SalesPOS({
     // POS Checkout Form
     const orderForm = useForm({
         order_type: 'dine_in' as 'dine_in' | 'takeaway' | 'delivery',
-        table_number: 'Table 1',
+        table_number: tables[0] || '',
         customer_name: '',
         customer_phone: '',
         payment_method: 'cash',
@@ -282,6 +284,12 @@ export default function SalesPOS({
         notes: '',
         items: [] as { menu_item_id: number; quantity: number; unit_price: number }[],
     });
+
+    useEffect(() => {
+        if (orderForm.data.order_type === 'dine_in' && tables.length > 0 && !tables.includes(orderForm.data.table_number)) {
+            orderForm.setData('table_number', tables[0]);
+        }
+    }, [tables, orderForm.data.order_type]);
 
     const filteredMenuItems = allMenuItems.filter((item) => {
         const matchesCat = selectedCategory === 'all' || item.category_id === selectedCategory;
@@ -363,6 +371,7 @@ export default function SalesPOS({
         setIsCheckingOut(true);
         const payload = {
             ...currentOrderFormData,
+            table_number: currentOrderFormData.order_type === 'dine_in' ? currentOrderFormData.table_number : null,
             items: currentCart.map((i) => ({
                 menu_item_id: i.menu_item_id,
                 quantity: i.quantity,
@@ -373,7 +382,18 @@ export default function SalesPOS({
         router.post('/administration-control/sales', payload, {
             onSuccess: (page) => {
                 clearCart();
-                orderForm.reset();
+                orderForm.setData({
+                    order_type: 'dine_in',
+                    table_number: tables[0] || '',
+                    customer_name: '',
+                    customer_phone: '',
+                    payment_method: 'cash',
+                    discount_amount: 0,
+                    discount_note: '',
+                    transaction_id: '',
+                    notes: '',
+                    items: [],
+                });
 
                 const flashOrder = (page.props as any)?.flash?.lastPlacedOrder || (page.props as any)?.flash?.lastOrder;
 
@@ -383,7 +403,7 @@ export default function SalesPOS({
                         id: flashOrder?.id || Date.now(),
                         order_number: flashOrder?.order_number || ('INV-' + new Date().toISOString().slice(0, 10).replace(/-/g, '') + '-' + Math.floor(1000 + Math.random() * 9000)),
                         order_type: currentOrderFormData.order_type || 'dine_in',
-                        table_number: currentOrderFormData.table_number || '',
+                        table_number: currentOrderFormData.order_type === 'dine_in' ? (currentOrderFormData.table_number || '') : '',
                         customer_name: currentOrderFormData.customer_name || 'Walk-in Customer',
                         customer_phone: currentOrderFormData.customer_phone || '',
                         subtotal: currentSubtotal,
@@ -394,9 +414,9 @@ export default function SalesPOS({
                         payment_method: currentOrderFormData.payment_method || 'cash',
                         payment_status: ((settings as any)?.billing_payment_system === 'pay_first' ? 'paid' : 'unpaid'),
                         items: currentCart.map((c) => ({
-                            item_name: c.menu_item.name,
-                            name: c.menu_item.name,
-                            kitchen_code: (c.menu_item as any).kitchen_code || '',
+                            item_name: c.name || (c as any).menu_item?.name || 'Item',
+                            name: c.name || (c as any).menu_item?.name || 'Item',
+                            kitchen_code: (c as any).menu_item?.kitchen_code || '',
                             quantity: c.quantity,
                             unit_price: c.unit_price,
                             total_price: c.total_price,
@@ -758,7 +778,17 @@ export default function SalesPOS({
                                         <label className="mb-1 block text-[10px] text-slate-500 font-bold">Order Type</label>
                                         <select
                                             value={orderForm.data.order_type}
-                                            onChange={(e) => orderForm.setData('order_type', e.target.value as any)}
+                                            onChange={(e) => {
+                                                const nextType = e.target.value as 'dine_in' | 'takeaway' | 'delivery';
+                                                orderForm.setData((prev) => ({
+                                                    ...prev,
+                                                    order_type: nextType,
+                                                    table_number:
+                                                        nextType === 'dine_in'
+                                                            ? (tables.includes(prev.table_number) ? prev.table_number : (tables[0] || ''))
+                                                            : prev.table_number,
+                                                }));
+                                            }}
                                             className="w-full rounded-xl border border-slate-200 bg-slate-100 px-2 py-1.5 text-xs font-semibold text-slate-900 dark:border-slate-800 dark:bg-slate-950 dark:text-slate-200"
                                         >
                                             <option value="dine_in">Dine-In</option>
@@ -769,13 +799,18 @@ export default function SalesPOS({
 
                                     {orderForm.data.order_type === 'dine_in' ? (
                                         <div>
-                                            <label className="mb-1 block text-[10px] text-slate-500 font-bold">Table Number</label>
-                                            <input
-                                                type="text"
+                                            <label className="mb-1 block text-[10px] text-slate-500 font-bold">Table</label>
+                                            <select
                                                 value={orderForm.data.table_number}
                                                 onChange={(e) => orderForm.setData('table_number', e.target.value)}
-                                                className="w-full rounded-xl border border-slate-200 bg-slate-100 px-2 py-1.5 text-xs font-bold text-slate-900 dark:border-slate-800 dark:bg-slate-950 dark:text-slate-200"
-                                            />
+                                                className="w-full rounded-xl border border-slate-200 bg-slate-100 px-2 py-1.5 text-xs font-bold text-slate-900 dark:border-slate-800 dark:bg-slate-950 dark:text-slate-200 cursor-pointer"
+                                            >
+                                                {tables.map((tableName) => (
+                                                    <option key={tableName} value={tableName}>
+                                                        {tableName}
+                                                    </option>
+                                                ))}
+                                            </select>
                                         </div>
                                     ) : (
                                         <div>

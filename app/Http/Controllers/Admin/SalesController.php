@@ -67,6 +67,7 @@ class SalesController extends Controller
             'recentOrders' => $recentOrders,
             'activeOrders' => $activeOrders,
             'settings' => $settings,
+            'tables' => AppSetting::getTables(),
         ]);
     }
 
@@ -96,9 +97,21 @@ class SalesController extends Controller
 
     public function store(Request $request)
     {
+        $configuredTables = AppSetting::getTables();
+
         $validated = $request->validate([
             'order_type' => 'required|in:dine_in,takeaway,delivery',
-            'table_number' => 'nullable|string|max:50',
+            'table_number' => [
+                'nullable',
+                'required_if:order_type,dine_in',
+                'string',
+                'max:50',
+                function (string $attribute, mixed $value, \Closure $fail) use ($request, $configuredTables) {
+                    if ($request->input('order_type') === 'dine_in' && !in_array($value, $configuredTables, true)) {
+                        $fail('Please select a valid table from the configured tables list.');
+                    }
+                },
+            ],
             'customer_name' => 'nullable|string|max:255',
             'customer_phone' => 'nullable|string|max:50',
             'discount_amount' => 'nullable|numeric|min:0',
@@ -148,7 +161,7 @@ class SalesController extends Controller
                 'order_number' => $orderNumber,
                 'order_type' => $validated['order_type'],
                 'order_status' => $orderStatus,
-                'table_number' => $validated['table_number'] ?? null,
+                'table_number' => $validated['order_type'] === 'dine_in' ? ($validated['table_number'] ?? null) : null,
                 'customer_name' => $validated['customer_name'] ?? null,
                 'customer_phone' => $validated['customer_phone'] ?? null,
                 'subtotal' => $subtotal,

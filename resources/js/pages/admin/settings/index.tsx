@@ -2,7 +2,7 @@ import AppLayout from '@/layouts/app-layout';
 import { showToast } from '@/lib/swal';
 import { type BreadcrumbItem } from '@/types';
 import { Head, useForm } from '@inertiajs/react';
-import { Calendar, Check, ChefHat, Clock, Copy, CreditCard, Download, ExternalLink, Eye, EyeOff, Globe, Image as ImageIcon, Key, Loader2, MessageCircle, Moon, Save, Settings, Sparkles, Sun, Upload } from 'lucide-react';
+import { Calendar, Check, ChefHat, Clock, Copy, CreditCard, Download, ExternalLink, Eye, EyeOff, Globe, Image as ImageIcon, Key, Loader2, MessageCircle, Moon, Plus, Save, Settings, Sparkles, Sun, Trash2, Upload, Utensils } from 'lucide-react';
 import { useState } from 'react';
 
 interface SettingsData {
@@ -40,6 +40,7 @@ interface SettingsData {
     kot_username?: string;
     kot_email?: string;
     kot_password?: string;
+    tables?: string[];
 }
 
 interface Props {
@@ -99,6 +100,7 @@ export default function SettingsIndex({ settings }: Props) {
         kot_username: settings.kot_username || 'kitchen',
         kot_email: settings.kot_email || 'kitchen@restaurant.com',
         kot_password: settings.kot_password || 'kitchen123',
+        tables: settings.tables && settings.tables.length > 0 ? settings.tables : ['Table 1', 'Table 2', 'Table 3', 'Table 4', 'Table 5'],
     });
 
     const handleLogoFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -149,8 +151,49 @@ export default function SettingsIndex({ settings }: Props) {
         }
     };
 
+    const handleTableChange = (index: number, value: string) => {
+        const updated = [...form.data.tables];
+        updated[index] = value;
+        form.setData('tables', updated);
+    };
+
+    const handleAddTable = () => {
+        let nextNum = form.data.tables.length + 1;
+        while (form.data.tables.some((t) => t.trim().toLowerCase() === `table ${nextNum}`)) {
+            nextNum++;
+        }
+        form.setData('tables', [...form.data.tables, `Table ${nextNum}`]);
+    };
+
+    const handleRemoveTable = (index: number) => {
+        if (form.data.tables.length <= 1) {
+            showToast('At least one dining table is required.', 'warning');
+            return;
+        }
+        form.setData(
+            'tables',
+            form.data.tables.filter((_, i) => i !== index),
+        );
+    };
+
     const handleSubmit = (e: React.FormEvent) => {
         e.preventDefault();
+        const trimmedTables = form.data.tables.map((t) => t.trim());
+        if (trimmedTables.length === 0 || trimmedTables.some((t) => t === '')) {
+            showToast('Please enter a name for every table or remove empty rows.', 'error');
+            return;
+        }
+        const uniqueLower = new Set(trimmedTables.map((t) => t.toLowerCase()));
+        if (uniqueLower.size !== trimmedTables.length) {
+            showToast('Table names must be unique.', 'error');
+            return;
+        }
+
+        form.transform((data) => ({
+            ...data,
+            tables: trimmedTables,
+        }));
+
         form.post('/administration-control/settings', {
             forceFormData: true,
             onSuccess: () => showToast('App settings, logos & configurations saved successfully!', 'success'),
@@ -941,6 +984,62 @@ export default function SettingsIndex({ settings }: Props) {
                                 <p className="mt-1 text-[10px] text-slate-400">Triggers warning notification when item used amount reaches this %</p>
                             </div>
                         </div>
+                    </div>
+
+                    {/* Dining Tables & Seating Names */}
+                    <div className="space-y-4 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+                        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                            <div>
+                                <h3 className="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-slate-100">
+                                    <Utensils className="h-4 w-4 text-amber-500" /> Dining Tables & Seating Names
+                                </h3>
+                                <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
+                                    Configure the tables available for Dine-In orders (e.g., Table 1, Table 2, VIP Lounge, Patio 1). Staff pick from this list in the POS dropdown.
+                                </p>
+                            </div>
+                            <button
+                                type="button"
+                                onClick={handleAddTable}
+                                className="inline-flex items-center gap-1.5 self-start rounded-xl bg-amber-500 px-3.5 py-2 text-xs font-bold text-slate-950 shadow-sm transition-all hover:bg-amber-400 active:scale-95 cursor-pointer sm:self-auto"
+                            >
+                                <Plus className="h-3.5 w-3.5" /> Add Table
+                            </button>
+                        </div>
+
+                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+                            {form.data.tables.map((tableName, idx) => (
+                                <div
+                                    key={idx}
+                                    className="flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 p-2 dark:border-slate-800 dark:bg-slate-950"
+                                >
+                                    <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-amber-500/15 text-[11px] font-black text-amber-600 dark:text-amber-400">
+                                        {idx + 1}
+                                    </span>
+                                    <input
+                                        type="text"
+                                        required
+                                        maxLength={50}
+                                        placeholder={`Table ${idx + 1}`}
+                                        value={tableName}
+                                        onChange={(e) => handleTableChange(idx, e.target.value)}
+                                        className="min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-900 focus:border-amber-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                                    />
+                                    <button
+                                        type="button"
+                                        onClick={() => handleRemoveTable(idx)}
+                                        disabled={form.data.tables.length <= 1}
+                                        title={form.data.tables.length <= 1 ? 'At least one table is required' : 'Remove table'}
+                                        className="rounded-lg p-1.5 text-rose-500 transition-colors hover:bg-rose-500/10 disabled:cursor-not-allowed disabled:opacity-40 cursor-pointer"
+                                    >
+                                        <Trash2 className="h-4 w-4" />
+                                    </button>
+                                </div>
+                            ))}
+                        </div>
+
+                        {form.errors.tables && (
+                            <p className="text-xs font-semibold text-rose-500">{form.errors.tables}</p>
+                        )}
                     </div>
 
                     {/* Social Media & Maps */}

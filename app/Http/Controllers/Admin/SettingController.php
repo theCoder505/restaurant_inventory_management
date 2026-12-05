@@ -8,6 +8,7 @@ use App\Services\AuditLogService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
 use Symfony\Component\HttpFoundation\StreamedResponse;
@@ -77,6 +78,8 @@ class SettingController extends Controller
                 'kot_username' => $settings['kot_username'] ?? 'kitchen',
                 'kot_email' => $settings['kot_email'] ?? 'kitchen@restaurant.com',
                 'kot_password' => $settings['kot_password'] ?? 'kitchen123',
+                // Configured Dining Tables
+                'tables' => AppSetting::getTables(),
             ],
         ]);
     }
@@ -112,6 +115,8 @@ class SettingController extends Controller
             'kot_username' => 'nullable|string|max:100',
             'kot_email' => 'nullable|email|max:255',
             'kot_password' => 'nullable|string|min:4|max:100',
+            'tables' => 'nullable|array|min:1',
+            'tables.*' => 'required|string|max:50',
             'brand_logo_file' => 'nullable|image|mimes:jpeg,png,jpg,gif,svg,webp|max:5120',
             'brand_logo_dark_file' => 'nullable|image|mimes:jpeg,png,jpg,gif,svg,webp|max:5120',
             'brand_icon_file' => 'nullable|image|mimes:jpeg,png,jpg,gif,svg,webp,ico|max:2048',
@@ -204,8 +209,19 @@ class SettingController extends Controller
             AppSetting::setByKey('kot_name', $kotName);
         }
 
+        // Save configured dining tables if provided
+        if (array_key_exists('tables', $validated)) {
+            $cleanedTables = AppSetting::setTables($validated['tables'] ?? []);
+            if (count($cleanedTables) === 0) {
+                throw ValidationException::withMessages([
+                    'tables' => 'Please configure at least one dining table name.',
+                ]);
+            }
+        }
+
         // Save all other string/numeric settings
         $excludedKeys = [
+            'tables',
             'brand_logo_file',
             'brand_logo_dark_file',
             'brand_icon_file',

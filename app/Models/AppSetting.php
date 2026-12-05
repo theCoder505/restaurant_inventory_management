@@ -13,6 +13,14 @@ class AppSetting extends Model
 
     protected $fillable = ['key', 'value'];
 
+    public const DEFAULT_TABLES = [
+        'Table 1',
+        'Table 2',
+        'Table 3',
+        'Table 4',
+        'Table 5',
+    ];
+
     public static function getByKey(string $key, ?string $default = null): ?string
     {
         $setting = static::where('key', $key)->first();
@@ -60,5 +68,50 @@ class AppSetting extends Model
             $baseDate->copy()->startOfWeek($startDay)->startOfDay(),
             $baseDate->copy()->endOfWeek($endDay)->endOfDay(),
         ];
+    }
+
+    /**
+     * Get the configured dining table names for POS dine-in ordering.
+     *
+     * @return array<int, string>
+     */
+    public static function getTables(): array
+    {
+        $raw = static::getByKey('restaurant_tables');
+
+        if ($raw === null || trim($raw) === '') {
+            return self::DEFAULT_TABLES;
+        }
+
+        $decoded = json_decode($raw, true);
+
+        if (!is_array($decoded)) {
+            $decoded = preg_split('/[\r\n,]+/', $raw) ?: [];
+        }
+
+        $tables = array_values(array_unique(array_filter(
+            array_map(static fn ($name) => trim((string) $name), $decoded),
+            static fn ($name) => $name !== ''
+        )));
+
+        return count($tables) > 0 ? $tables : self::DEFAULT_TABLES;
+    }
+
+    /**
+     * Persist the configured dining table names.
+     *
+     * @param array<int, mixed> $tables
+     * @return array<int, string>
+     */
+    public static function setTables(array $tables): array
+    {
+        $cleaned = array_values(array_unique(array_filter(
+            array_map(static fn ($name) => trim((string) $name), $tables),
+            static fn ($name) => $name !== ''
+        )));
+
+        static::setByKey('restaurant_tables', json_encode($cleaned));
+
+        return $cleaned;
     }
 }
